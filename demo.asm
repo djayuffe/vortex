@@ -11,6 +11,7 @@ STAGE = $6000
 APP = $7100
 LEFT = $1100
 ROW_TIMER = bank0_sp_rt
+KICK_TAIL = 8
 RIGHT = $3000
 SRC = $fb
 DST = $fd
@@ -503,7 +504,7 @@ observe:
     dec kick
     jmp read_row
 accent:
-    lda #4
+    lda #KICK_TAIL
     sta kick
 read_row:
     lda view
@@ -822,15 +823,15 @@ art:
     ldx #>point_gate
 +   sta point_branch+1
     stx point_branch+2
-    lda cached_scene
-    asl
-    asl
-    asl
-    asl
+    ldy cached_scene
+    lda palette_offsets,y
     ldx kick
-    cpx #2
+    cpx #3
     bcc +
-    ora #8
+    adc #7
+    cpx #6
+    bcc +
+    adc #7
 +   sta shade_base
     +ptr SRC, FRAMEBUF
 art_group:
@@ -1077,7 +1078,7 @@ hud_voice:
     sta (DST),y
 +   rts
 
-border_pulse: !byte 0,0,6,6,14
+border_pulse: !byte 0,0,0,6,6,6,14,14,3
 filename: !text "T01"
 !ct scr
 loading: !text "loading selected track             "

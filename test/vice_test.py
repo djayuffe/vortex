@@ -219,12 +219,13 @@ def run(disk, output, vice, true_drive, source, sym):
             monitor.key(b'H')
             wait(lambda: v('overlay') == 0, 'HUD toggle off')
 
-            for n in range(5):
-                scene = v('scene')
+            scenes = set()
+            for _ in range(3 * symbols['NUM_SCENES']):
                 wait(lambda: 5 <= v('last_row') <= 11 and v('wipe_active') == 0,
                      'stable row in middle of bar', limit=5)
+                scene = v('scene')
                 monitor.key(b'V')
-                expected = (scene+1) % 5
+                expected = (scene+1) % symbols['NUM_SCENES']
                 wait(lambda: v('requested_scene') == expected and v('scene') == scene,
                      'scene request is queued', limit=4)
                 wait(lambda: v('wipe_active') == 1 and v('scene') == expected
@@ -233,12 +234,16 @@ def run(disk, output, vice, true_drive, source, sym):
                 wait(lambda: v('wipe_active') == 0 and v('cached_wipe') == 0,
                      'wipe was completed', limit=5)
                 monitor.capture(output/f'scene{expected}.png')
+                scenes.add(expected)
+                if len(scenes) == symbols['NUM_SCENES']:
+                    break
+            assert len(scenes) == symbols['NUM_SCENES'], scenes
             wait(lambda: v('kick') != 0, 'visual kick follows player', limit=7)
             monitor.key(b'T')
             wait(lambda: v('autoplay') == 1, 'autoplay toggle')
             wait(lambda: v('current') == 0 and v('view') == 1 and ticks() >= 16,
                  'autoplay rolls over on actual loop', limit=150)
-            print('All 14 loaded. Keys, fullscreen, 5 diagonal wipes and autoplay passed.', flush=True)
+            print(f'All 14 loaded. Keys, fullscreen, {symbols["NUM_SCENES"]} diagonal wipes and autoplay passed.', flush=True)
             monitor.cmd(0xBB)
         finally:
             if emulator.poll() is None:

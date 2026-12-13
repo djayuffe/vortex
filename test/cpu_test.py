@@ -142,7 +142,7 @@ def verify(prg, labels, songs, albums):
                 old = m[s['scene']]
                 cycles += c64.call(s['queue_scene'])
                 assert m[s['scene']] == old
-                assert m[s['requested_scene']] == (old+1)%5
+                assert m[s['requested_scene']] == (old+1)%s['NUM_SCENES']
             if tick == song['bar_ticks'] + 10:
                 m[s['overlay']] = 1
             if m[s['wipe_clone']]:
@@ -179,14 +179,27 @@ def verify(prg, labels, songs, albums):
                             if cell//40 + cell%40 > cutoff:
                                 assert m[back+cell] == outgoing[cell], (i, tick, cell)
             if c64.mem[s['bank0_sp_pp']] == 0 or c64.mem[s['bank1_sp_pp']] == 0:
-                assert c64.mem[s['kick']] == 4
+                assert c64.mem[s['kick']] == s['KICK_TAIL']
             frame_peak = max(frame_peak, cycles)
-        assert reference[song['slug']] == {'frames':frames, 'sha256':digest.hexdigest()}
+        fixture = reference[song['slug']]
+        assert fixture['frames'] == frames and fixture['sha256'] == digest.hexdigest()
         assert transition_started == 1 and transition_frames >= 15
         assert c64.mem[s['wipe_active']] == 0
         assert c64.mem[s['bar']] == 3
         front = 0x4800 + (4 ^ m[s['back_page']]) * 256
         assert any(118 <= c < 192 or c >= 236 for c in m[front:front+1000])
+        if 'encore' in fixture:
+            total = fixture['encore']['frames']
+            assert total == (song['bars'] + 4) * song['bar_ticks']
+            c64.mem[s['view']] = 0
+            for _ in range(frames, total):
+                c64.call(0x1103)
+                c64.call(0x3003)
+                digest.update(bytes(c64.sids()))
+                c64.call(s['observe'])
+            assert digest.hexdigest() == fixture['encore']['sha256']
+            assert c64.mem[s['bar']] == 3 and c64.mem[s['last_row']] == 15
+            frames = total
         peak = max(peak, frame_peak)
         print(f'{i+1:02} {song["title"]:22} {frames} matching ticks, {transition_frames:2} wipe frames, {frame_peak:5} cycles peak', flush=True)
     assert peak < 17800, f'Frame budget exceeded: {peak}'

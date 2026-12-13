@@ -67,6 +67,26 @@ for index, track in enumerate(TRACKS):
         yield track, chips
 
 
+def pack_score(banks, baseline):
+    patch = bytearray()
+    chunks = bytearray()
+    for base, (code, score, symbols), (old, _, old_symbols) in zip(BASES, banks, baseline):
+        assert symbols == old_symbols and len(code) == len(old)
+        address = base + len(code)
+        assert address + len(score) <= (0x3000 if base == BASES[0] else 0x4800)
+        chunks.extend(struct.pack('<HH', address, len(score)))
+        chunks.extend(score)
+        restored = bytearray(old)
+        for offset, (value, before) in enumerate(zip(code, old)):
+            if value != before:
+                patch.extend(struct.pack('<HB', base + offset, value))
+                restored[offset] = value
+        assert restored == code
+    data = struct.pack('<H', STAGE) + chunks + patch + b'\0\0'
+    assert len(data) <= 0x1102, f'{len(data)} bytes exceeds the disk staging buffer'
+    return data
+
+
 def prepare(albums, output):
     output.mkdir(parents=True, exist_ok=True)
     tracks = []
@@ -85,22 +105,7 @@ def prepare(albums, output):
                         for name, value in table.items()))
                 number = len(tracks) + 1
                 tracks.append(track)
-                patch = bytearray()
-                chunks = bytearray()
-                for base, (code, score, symbols), (old, _, old_symbols) in zip(BASES, banks, baseline):
-                    assert symbols == old_symbols and len(code) == len(old)
-                    address = base + len(code)
-                    assert address + len(score) <= (0x3000 if base == BASES[0] else 0x4800)
-                    chunks.extend(struct.pack('<HH', address, len(score)))
-                    chunks.extend(score)
-                    restored = bytearray(old)
-                    for offset, (value, before) in enumerate(zip(code, old)):
-                        if value != before:
-                            patch.extend(struct.pack('<HB', base + offset, value))
-                            restored[offset] = value
-                    assert restored == code
-                data = struct.pack('<H', STAGE) + chunks + patch + b'\0\0'
-                assert len(data) < 0x2000
+                data = pack_score(banks, baseline)
                 (output / f't{number:02}.prg').write_bytes(data)
                 print(f'{number:02} {track["title"]:22} {len(data):4} bytes on disk', flush=True)
     assert len(tracks) == 14

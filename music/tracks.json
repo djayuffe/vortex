@@ -94,7 +94,9 @@
     "title": "Helix Foundry",
     "slug": "helix_foundry",
     "bpm": 147,
-    "bars": 76,
-    "bar_ticks": 82
+    "bars": 84,
+    "bar_ticks": 82,
+    "encore_bars": 8,
+    "encore_start": 68
   }
 ]

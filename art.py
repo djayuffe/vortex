@@ -80,6 +80,8 @@ def menus(tracks):
         menu.put(r, 5, f'{i + 1:02}', accent)
         menu.put(r, 8, track['title'], 15)
         menu.put(r, 35, f'{track["bpm"]:3}', accent)
+        if track.get('encore_bars'):
+            menu.put(r, 32, '+', 7)
     menu.rule(19, 14)
     menu.put(20, 2, 'CURSOR UP/DOWN   RETURN TO PLAY', 1)
     menu.put(21, 2, 'A-N DIRECT   V SCENE   H INFO   T AUTO', 12)
@@ -125,6 +127,7 @@ def tables(tracks, folder):
     lines += data('art_size_lo', [size&255 for size in sizes])
     lines += data('art_size_hi', [size>>8 for size in sizes])
     lines += data('palette', [value for row in PALETTES for value in row])
+    lines += data('palette_offsets', [i * 24 for i in range(len(SCENES))])
     lines += [f'NUM_SCENES = {len(SCENES)}',
               f'NUM_GFX_FILES = {len(pieces)}',
               f'SCENE_FRAMES = {FRAMES}',

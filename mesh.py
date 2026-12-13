@@ -7,18 +7,22 @@ from random import Random
 import struct
 
 WIDTH, HEIGHT = 160, 100
-FRAMES = 12
+FRAMES = 11
 START_ROW = 0
-TILE_LIMIT = 155
-SCENES = ('Prism Engine', 'Vector Tunnel', 'Orbital Mesh', 'Wave Matrix', 'Starfall Array')
-# Each row gives the eight depth shades, then the same shades during a kick.
-PALETTES = (
+TILE_LIMIT = 159
+SCENES = ('Prism Engine', 'Vector Tunnel', 'Orbital Mesh', 'Wave Matrix', 'Starfall Array', 'Helix Reactor')
+# Each authored row gives the base and peak depth shades. The warm
+# midpoint keeps the foreground illuminated while the dim colors settle.
+PALETTE_ENDS = (
     (11, 6, 4, 14, 3, 13, 15, 1, 12, 6, 14, 3, 13, 15, 7, 1),
     (11, 9, 4, 2, 10, 8, 7, 15, 12, 4, 2, 10, 8, 7, 15, 1),
     (11, 6, 11, 14, 4, 3, 15, 1, 12, 6, 14, 4, 3, 13, 7, 1),
     (11, 6, 5, 14, 3, 13, 7, 15, 12, 5, 6, 14, 3, 13, 7, 1),
     (11, 6, 4, 14, 10, 3, 15, 1, 12, 6, 14, 4, 10, 3, 7, 1),
+    (11, 6, 4, 14, 10, 3, 7, 15, 12, 4, 14, 10, 3, 7, 15, 1),
 )
+PALETTES = tuple(row[:8] + row[:3] + row[11:14] + row[6:8] + row[8:]
+                 for row in PALETTE_ENDS)
 # The first segment is disjoint from the executable below $b400.
 ZONES = ((0xB500, 0xFF00), (0x5800, 0x6000), (0x0800, 0x1100))
 FRAME_MAX = 512
@@ -215,13 +219,49 @@ def starfall(p, angle):
     p.line((80,44),(80,56),5)
 
 
+def reactor(p, angle):
+    # A pair of counter-facing helices and depth-sorted rungs. Rotating
+    # the viewpoint around the cable keeps the screen projection moving.
+    count = 32
+
+    def node(i, side):
+        y = -44 + 88 * i / count
+        theta = angle + i * .32 + side * pi
+        radius = 27 + 4*cos(i * .23)
+        return rotate((radius*cos(theta), y, radius*sin(theta)),
+                      .18*sin(angle), -.11, .13)
+
+    helix = [[node(i, side) for i in range(count+1)] for side in range(2)]
+    drawing = []
+    for rail in helix:
+        for i, (a,b) in enumerate(zip(rail, rail[1:])):
+            depth = (a[2] + b[2])*0.5
+            shade = 7 if depth < -11 else 5 if depth < 7 else 3
+            drawing.append((depth, a, b, shade, int(depth > 10)*4))
+    for i in range(2,count,4):
+        a,b = helix[0][i],helix[1][i]
+        mid = tuple((u+v)*0.5 for u,v in zip(a,b))
+        for end in (a,b):
+            depth = (end[2] + mid[2])*0.5
+            drawing.append((depth, end, mid, 4 if depth < 0 else 2, 3))
+    for _,a,b,shade,dash in sorted(drawing, reverse=True):
+        p.line(project(a, 62, 78), project(b, 62, 78), shade, dash=dash)
+    for side in (-1,1):
+        x = 80+56*side
+        p.polyline([(x-10,27),(x+10,27),(x+14,38),(x+14,62),
+                    (x+10,73),(x-10,73),(x-14,62),(x-14,38)], 2, dash=5)
+        y = 50 + 16*sin(angle + side)
+        p.line((x-9,y),(x+9,y),5)
+        p.line((x,y-3),(x,y+3),6)
+
+
 def tile_scene(scene, frame):
     p = Pixels()
     backdrop = Random(0xD420 + scene)
     for n in range(28):
         x, y = backdrop.randrange(WIDTH), backdrop.randrange(HEIGHT)
         p.dot((x + frame//4 + n%2) % WIDTH,y,0)
-    (prism, tunnel, orbital, waves, starfall)[scene](p, frame*tau/FRAMES)
+    (prism, tunnel, orbital, waves, starfall, reactor)[scene](p, frame*tau/FRAMES)
     tiles = {}
     for (x,y), ink in p.points.items():
         pos = (y//4+START_ROW)*40+x//4

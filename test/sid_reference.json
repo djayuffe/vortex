@@ -53,6 +53,10 @@
   },
   "helix_foundry": {
     "frames": 328,
-    "sha256": "98509c296654a80b26408773825607ccead729938f73d3ad167148b8ac66d6ae"
+    "sha256": "98509c296654a80b26408773825607ccead729938f73d3ad167148b8ac66d6ae",
+    "encore": {
+      "frames": 7216,
+      "sha256": "30f86ad06299340342a81583cdc5d4f7a280bff8f5fe1d2ff2d2da3fa8b8c48e"
+    }
   }
 }
