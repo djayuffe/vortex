@@ -1,0 +1,100 @@
+[
+  {
+    "title": "Below the Carrier",
+    "slug": "below_the_carrier",
+    "bpm": 150,
+    "bars": 88,
+    "bar_ticks": 80
+  },
+  {
+    "title": "Null Mycelium",
+    "slug": "null_mycelium",
+    "bpm": 154,
+    "bars": 84,
+    "bar_ticks": 78
+  },
+  {
+    "title": "Graveyard Protocol",
+    "slug": "graveyard_protocol",
+    "bpm": 158,
+    "bars": 84,
+    "bar_ticks": 76
+  },
+  {
+    "title": "Black Pollen",
+    "slug": "black_pollen",
+    "bpm": 163,
+    "bars": 92,
+    "bar_ticks": 74
+  },
+  {
+    "title": "Night Cartography",
+    "slug": "night_cartography",
+    "bpm": 167,
+    "bars": 88,
+    "bar_ticks": 72
+  },
+  {
+    "title": "Mantis Circuit",
+    "slug": "mantis_circuit",
+    "bpm": 172,
+    "bars": 88,
+    "bar_ticks": 70
+  },
+  {
+    "title": "The Seventh Spore",
+    "slug": "the_seventh_spore",
+    "bpm": 177,
+    "bars": 80,
+    "bar_ticks": 68
+  },
+  {
+    "title": "Redline Sepulchre",
+    "slug": "redline_sepulchre",
+    "bpm": 188,
+    "bars": 88,
+    "bar_ticks": 64
+  },
+  {
+    "title": "Basalt Semaphore",
+    "slug": "basalt_semaphore",
+    "bpm": 134,
+    "bars": 60,
+    "bar_ticks": 90
+  },
+  {
+    "title": "Phase Orchard",
+    "slug": "phase_orchard",
+    "bpm": 137,
+    "bars": 68,
+    "bar_ticks": 88
+  },
+  {
+    "title": "Mercury Loom",
+    "slug": "mercury_loom",
+    "bpm": 138,
+    "bars": 68,
+    "bar_ticks": 87
+  },
+  {
+    "title": "Negative Current",
+    "slug": "negative_current",
+    "bpm": 140,
+    "bars": 68,
+    "bar_ticks": 86
+  },
+  {
+    "title": "Tessellated Fog",
+    "slug": "tessellated_fog",
+    "bpm": 143,
+    "bars": 72,
+    "bar_ticks": 84
+  },
+  {
+    "title": "Helix Foundry",
+    "slug": "helix_foundry",
+    "bpm": 147,
+    "bars": 76,
+    "bar_ticks": 82
+  }
+]

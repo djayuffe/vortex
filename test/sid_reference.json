@@ -1,0 +1,58 @@
+{
+  "below_the_carrier": {
+    "frames": 320,
+    "sha256": "3849417ce1028f2b0b8e925196ed8631aacdf19aec1810ee35f03a9a67d369fc"
+  },
+  "null_mycelium": {
+    "frames": 312,
+    "sha256": "c4711f9d335c95ff55ea96959cc0bd4c4fbe4443ccd0ab5c117a4ef9b823cdbf"
+  },
+  "graveyard_protocol": {
+    "frames": 304,
+    "sha256": "bcc8a772186a5f2a003d5d9fd0987a10e6abb946433489abace85732e9741fc0"
+  },
+  "black_pollen": {
+    "frames": 296,
+    "sha256": "be0976f06fac4214d99730b1f1f68fb3c4b81010afb4e37de012b964d9b9423b"
+  },
+  "night_cartography": {
+    "frames": 288,
+    "sha256": "c97cc6b2ce4b7f4286b11f1c510bdcdedcd8e4d83e64bcdd215d98a2c2efa94f"
+  },
+  "mantis_circuit": {
+    "frames": 280,
+    "sha256": "ab3fa53d789162c3fa3f2e5bb51a735c338d111ab87f8e7508d3dfe201e4902a"
+  },
+  "the_seventh_spore": {
+    "frames": 272,
+    "sha256": "204ffe0993e98610accddefc0496730838219a0e448a691fe1d5faef45ecf7f5"
+  },
+  "redline_sepulchre": {
+    "frames": 256,
+    "sha256": "d148c626dee63b6418fa2e123273d937de2a48ec9d78be68f9c621fa55b21d6f"
+  },
+  "basalt_semaphore": {
+    "frames": 360,
+    "sha256": "ffa1bf0ddd5163d9ca44d5c4a0729190065d0a32ef15119a7e37438cea21cadf"
+  },
+  "phase_orchard": {
+    "frames": 352,
+    "sha256": "e8bc71847099f4b5851d69d084d3042fd9625db57eebc60b62ad83d7c2cb55f4"
+  },
+  "mercury_loom": {
+    "frames": 348,
+    "sha256": "691e6a808c1c634f3fb729f364dde9a089dfa28f9852f779a5594cf14019e971"
+  },
+  "negative_current": {
+    "frames": 344,
+    "sha256": "538b4417253da75d28baa8451b79404c061f23f1e037b6c0e8f157c40eecb07f"
+  },
+  "tessellated_fog": {
+    "frames": 336,
+    "sha256": "ae51241a62bff09663d54647cf7fb676bd339807275bbf5ff4f1e2f629c8abf1"
+  },
+  "helix_foundry": {
+    "frames": 328,
+    "sha256": "98509c296654a80b26408773825607ccead729938f73d3ad167148b8ac66d6ae"
+  }
+}
