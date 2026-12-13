@@ -5,10 +5,10 @@ here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 name=Out_of_This_World_Vortex_Fullscreen.d64
 disk=$here/$name
 if [ ! -f "$disk" ]; then
-    disk=$here/../build/$name
+    disk=$here/build/$name
 fi
 if [ ! -f "$disk" ]; then
-    printf '%s\n' 'Vortex disk image missing. Build it with make vortex.' >&2
+    printf '%s\n' 'Vortex disk image missing. Build it with make.' >&2
     exit 1
 fi
 vice=${X64:-x64sc}
