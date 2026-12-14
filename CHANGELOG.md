@@ -4,6 +4,21 @@ All notable changes to Out of This World · Vortex Fullscreen. The format follow
 
 ## [Unreleased]
 
+### Added
+
+- SID-reactive hardware sprites, six pitch meters, direct scene selection, and a gallery of nine VICE captures.
+- Fourteen standalone stereo PSIDs in the release archive, with track descriptions and updated architecture documentation.
+
+### Fixed
+
+- Reset the SID envelopes for two PAL ticks before every fresh note while preserving legato and slides.
+- Clock playback from a VIC-II raster interrupt so menu drawing keeps the music in sync.
+- Publish character and color changes together to avoid recoloring the outgoing scene. Wait eight bars in the active scene before advancing automatically.
+
+### Verified
+
+- Check each complete track loop and four repeat bars, all 72 poses at three lighting levels, and boot and loading in VICE with true 1541 emulation.
+
 ## [1.0.0] - 2026-12-13
 
 The first release as a repository of its own (split out of [djayuffe/c64-effects-2](https://github.com/djayuffe/c64-effects-2) with its history).

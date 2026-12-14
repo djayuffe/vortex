@@ -97,6 +97,32 @@ def text(data):
     return ''.join(chr((x & 127) + 64) if 1 <= (x & 127) <= 26 else chr(x & 127) for x in data)
 
 
+def atlas_images(source, symbols, monitor):
+    atlas = bytearray(65536)
+    for piece in source.joinpath('generated').glob('g[0-9][0-9].prg'):
+        file = piece.read_bytes()
+        address, size = struct.unpack_from('<HH', file, 2)
+        atlas[address:address + size] = file[6:]
+    count = symbols['art_hi'] - symbols['art_lo']
+    lo = monitor.mem(symbols['art_lo'], symbols['art_lo'] + count - 1)
+    hi = monitor.mem(symbols['art_hi'], symbols['art_hi'] + count - 1)
+    pictures = []
+    for low, high in zip(lo, hi, strict=True):
+        cursor = low | high << 8
+        screen = bytearray([32] * 1000)
+        while atlas[cursor] != 255:
+            group, cells = atlas[cursor:cursor + 2]
+            cursor += 2
+            for index in range(cells):
+                position = (group & 3) * 256 + atlas[cursor + index]
+                screen[position] = atlas[cursor + cells + index]
+            cursor += 2 * cells
+        pictures.append(bytes(screen))
+    frames_per_scene = count // symbols['NUM_SCENES']
+    return [set(pictures[first:first + frames_per_scene])
+            for first in range(0, count, frames_per_scene)]
+
+
 def run(disk, output, vice, true_drive, source, sym):
     port = PORT + int(true_drive)
     output.mkdir(parents=True, exist_ok=True)
@@ -167,6 +193,13 @@ def run(disk, output, vice, true_drive, source, sym):
                 print('Boot and track load passed with true 1541 emulation.', flush=True)
                 monitor.cmd(0xBB)
                 return
+            pictures = atlas_images(source, symbols, monitor)
+            assert len(pictures) == symbols['NUM_SCENES'] and all(pictures)
+
+            def visible_picture():
+                address = 0x4800 + (4 ^ v('back_page')) * 256
+                return bytes(monitor.mem(address, address + 999))
+
             if v('selected') != 0:
                 raise AssertionError('first track must be selected on boot')
             monitor.key(b'\x11')
@@ -198,19 +231,24 @@ def run(disk, output, vice, true_drive, source, sym):
             assert ticks() == frozen
             monitor.key(b' ')
             wait(lambda: v('paused') == 0 and ticks() > frozen, 'resume')
-            monitor.key(b'M')
-            wait(lambda: v('view') == 0, 'menu while playing')
             before = ticks()
-            monitor.resume()
-            time.sleep(.14)
-            assert ticks() > before
+            clock_before = v('frame_clock')
+            monitor.key(b'M')
+            wait(lambda: v('view') == 0 and ticks() >= before + 6, 'menu while playing')
+            clock_delta = (v('frame_clock') - clock_before) & 255
+            assert abs(ticks() - before - clock_delta) <= 1, 'music lost PAL frames during menu redraw'
             monitor.key(b'\r')
             wait(lambda: v('view') == 1 and ticks() > before, 'rejoin current track')
             assert v('current') == 13
 
-            wait(lambda: v('last_row') >= 4, 'stable art before tests')
+            wait(lambda: v('last_row') >= 4 and v('wipe_active') == 0, 'stable art before tests')
             assert v('overlay') == 0
+            monitor.resume()
+            time.sleep(.13)
             monitor.capture(output/'fullscreen.png')
+            assert monitor.mem(0x4bf8, 0x4bfd) == bytes([16, 16, 16, 17, 17, 17])
+            spark_phase = v('spark_phase')
+            wait(lambda: v('spark_phase') != spark_phase, 'VIC-II particles follow the music')
             monitor.key(b'H')
             wait(lambda: v('overlay') == 1, 'HUD toggle on')
             monitor.resume()
@@ -219,25 +257,30 @@ def run(disk, output, vice, true_drive, source, sym):
             monitor.key(b'H')
             wait(lambda: v('overlay') == 0, 'HUD toggle off')
 
-            scenes = set()
-            for _ in range(3 * symbols['NUM_SCENES']):
+            for target in range(symbols['NUM_SCENES'] - 1, -1, -1):
                 wait(lambda: 5 <= v('last_row') <= 11 and v('wipe_active') == 0,
                      'stable row in middle of bar', limit=5)
                 scene = v('scene')
-                monitor.key(b'V')
-                expected = (scene+1) % symbols['NUM_SCENES']
-                wait(lambda: v('requested_scene') == expected and v('scene') == scene,
+                if target == scene:
+                    monitor.key(b'V')
+                    alternate = (scene+1) % symbols['NUM_SCENES']
+                    wait(lambda: v('scene') == alternate and v('wipe_active') == 0,
+                         'advance scene with V', limit=8)
+                    wait(lambda: 5 <= v('last_row') <= 11, 'stable row after V', limit=5)
+                    scene = alternate
+                monitor.key(bytes([49 + target]))
+                wait(lambda: v('requested_scene') == target and v('scene') == scene,
                      'scene request is queued', limit=4)
-                wait(lambda: v('wipe_active') == 1 and v('scene') == expected
+                wait(lambda: v('wipe_active') == 1 and v('scene') == target
                      and 20 <= v('cached_wipe') < 49, 'mid-bar diagonal wipe', limit=6)
-                monitor.capture(output/f'wipe{expected}.png')
+                monitor.capture(output/f'wipe{target}.png')
                 wait(lambda: v('wipe_active') == 0 and v('cached_wipe') == 0,
                      'wipe was completed', limit=5)
-                monitor.capture(output/f'scene{expected}.png')
-                scenes.add(expected)
-                if len(scenes) == symbols['NUM_SCENES']:
-                    break
-            assert len(scenes) == symbols['NUM_SCENES'], scenes
+                wait(lambda: v('scene') == target and visible_picture() in pictures[target],
+                     'complete atlas pose is visible on the VIC', limit=5)
+                monitor.resume()
+                time.sleep(.09)
+                monitor.capture(output/f'scene{target}.png')
             wait(lambda: v('kick') != 0, 'visual kick follows player', limit=7)
             monitor.key(b'T')
             wait(lambda: v('autoplay') == 1, 'autoplay toggle')

@@ -1,17 +1,19 @@
 ; OUT OF THIS WORLD / 6510 music demo
 ; SID banks $1100/$3000, VIC screen $4800, font $5000, staging $6000,
-; relocated program $7100-$b4ff. Standalone disk, outside the trackmo.
+; relocated program $7100-$aeff. Standalone disk, outside the trackmo.
 SCREEN = $4800
 SCREEN_ALT = $4c00
 COLOR = $d800
 COLOR_DELTA = (COLOR-SCREEN)/256
 FONT = $5000
-FRAMEBUF = $0500
 STAGE = $6000
+COLOR_BACK = STAGE ; KERNAL load buffer, reused only after the load completes
 APP = $7100
 LEFT = $1100
 ROW_TIMER = bank0_sp_rt
 KICK_TAIL = 8
+FULL_VOLUME = 4
+PUBLISH_LINE = 250 ; after the final PAL badline, well ahead of the next one
 RIGHT = $3000
 SRC = $fb
 DST = $fd
@@ -94,6 +96,19 @@ save_drive:
     +move logo_art, FONT + 192 * 8, logo_end - logo_art
     +move mesh_lo, FONT + 118 * 8, mesh_lo_end - mesh_lo
     +move mesh_hi, FONT + 236 * 8, mesh_hi_end - mesh_hi
+    +move sprite_art, SPRITE_START, sprite_end - sprite_art
+    ldx #5
+-   lda spark_ptrs,x
+    sta SCREEN+$3f8,x
+    sta SCREEN_ALT+$3f8,x
+    dex
+    bpl -
+    lda #$3f
+    sta $d01b                          ; particles sit behind scene pixels
+    lda #0
+    sta $d017
+    sta $d01c
+    sta $d01d
     lda #<bank_nmi
     sta $fffa
     lda #>bank_nmi
@@ -101,33 +116,27 @@ save_drive:
     jsr paint_menu
     lda #$1b
     sta $d011
+    +ptr $0314, raster_irq
+    lda #PUBLISH_LINE
+    sta $d012
+    lda #1
+    sta $d019
+    sta $d01a
     cli
     jsr load_graphics
 main:
     jsr wait_frame
-    lda flip_pending
+    lda autoplay_due
     beq frame_ready
     lda #0
-    sta flip_pending
-    lda back_page
-    beq show_primary
-    lda #$34
-    bne show_canvas
-show_primary:
-    lda #$24
-show_canvas:
-    sta $d018
-    lda back_page
-    eor #4
-    sta back_page
+    sta autoplay_due
+    jsr next_track
+    jmp main
 frame_ready:
-    lda current
-    bmi poll_keys
-    lda paused
-    bne poll_keys
-    jsr LEFT+3
-    jsr RIGHT+3
-    jsr observe
+    lda flip_pending
+    sta published
+    beq poll_keys
+    jsr publish_frame
 poll_keys:
     jsr $ffe4
     beq maybe_draw
@@ -136,9 +145,14 @@ maybe_draw:
     lda view
     beq main
     lda paused
-    bne main
+    beq render_next
+    lda redraw
+    beq main
+render_next:
     lda wipe_clone
     beq dispatch_frame
+    lda published
+    bne main                         ; clone and color commit each need their own frame
     lda #0
     sta wipe_clone
     sta render_stage
@@ -152,22 +166,53 @@ dispatch_frame:
     jsr art
     lda #0
     sta render_stage
+    sta redraw
     jmp main
 frame_prepare:
     jsr prepare_art
-    lda cache_valid
-    beq frame_yield
-    lda cached_wipe
-    beq frame_clear
     lda #1
     sta render_stage
-frame_yield:
     jmp main
 frame_clear:
     jsr clear_art
     lda #2
     sta render_stage
     jmp main
+
+; The visible character page and the single hardware color RAM commit
+; together. Page-ordered copying stays ahead of every VIC-II badline.
+!macro publish_colors .offset {
+    ldx #0
+-   !for cell,0,15 {
+        lda COLOR_BACK+.offset+cell,x
+        sta COLOR+.offset+cell,x
+    }
+    txa
+    clc
+    adc #16
+    tax
+    bne -
+}
+
+publish_frame:
+    lda #0
+    sta flip_pending
+    lda back_page
+    beq show_primary
+    lda #$34
+    bne show_canvas
+show_primary:
+    lda #$24
+show_canvas:
+    sta $d018
+    lda back_page
+    eor #4
+    sta back_page
+    +publish_colors $000
+    +publish_colors $100
+    +publish_colors $200
+    +publish_colors $300
+    rts
 
 bank_nmi:
     rti
@@ -185,6 +230,7 @@ load_graphics:
     lda #0
     sta gfx_index
     sta gfx_name_offset
+    sta gfx_fault
 load_graphics_piece:
     lda gfx_name_offset
     clc
@@ -216,6 +262,8 @@ load_graphics_piece:
     sta gfx_ready
     jmp paint_menu
 graphics_error:
+    lda #1
+    sta gfx_fault
     ldx #gfx_error_end-gfx_error-1
 -   lda gfx_error,x
     sta SCREEN+21*40+2,x
@@ -225,12 +273,107 @@ graphics_error:
     bpl -
     rts
 
+; SID playback is clocked by the VIC, independently of menu redraws.
+; The KERNAL entry saves A/X/Y before reaching this vector.
+raster_irq:
+    lda $d019
+    and #1
+    beq kernal_irq
+    sta $d019
+    lda current
+    bmi raster_done
+    jsr play_audio
+    lda view
+    beq raster_done
+    jsr animate_sparks
+    lda #$3f
+    sta $d015
+raster_done:
+    inc frame_clock
+    jmp $ea81                        ; KERNAL register restore and RTI
+kernal_irq:
+    jmp $ea31                        ; CIA timer and keyboard scan
+
+; Six VIC-II sprites trace the musical position around a two-bar orbit.
+; Left and right SID activity light the two sets of particles.
+animate_sparks:
+    lda last_row
+    and #15
+    asl
+    ldx row_age
+    cpx row_half
+    bcc +
+    ora #1
++   ldx bar
+    pha
+    txa
+    and #1
+    beq +
+    pla
+    ora #32
+    bne spark_time
++   pla
+spark_time:
+    sta spark_phase
+    lda #0
+    sta spark_msb
+    ldx #5
+spark_loop:
+    lda spark_phase
+    clc
+    adc spark_offsets,x
+    and #63
+    tay
+    lda spark_x_hi,y
+    beq +
+    lda spark_msb
+    ora spark_bit,x
+    sta spark_msb
++   lda spark_x,y
+    pha
+    lda spark_y,y
+    pha
+    txa
+    asl
+    tay
+    pla
+    sta $d001,y
+    pla
+    sta $d000,y
+    cpx #3
+    bcc spark_left
+    lda bank1_sp_pp
+    bcs spark_ink
+spark_left:
+    lda bank0_sp_pp
+spark_ink:
+    cmp #3
+    bcs +
+    lda spark_flash,x
+    bcc spark_color
++   lda spark_base,x
+spark_color:
+    sta $d027,x
+    dex
+    bpl spark_loop
+    lda spark_msb
+    sta $d010
+    rts
+
+spark_ptrs:
+    !byte (SPRITE_START-$4000)/64, (SPRITE_START-$4000)/64, (SPRITE_START-$4000)/64
+    !byte (SPRITE_START-$4000)/64+1, (SPRITE_START-$4000)/64+1, (SPRITE_START-$4000)/64+1
+spark_offsets: !byte 0, 10, 21, 32, 42, 53
+spark_bit:     !byte 1, 2, 4, 8, 16, 32
+spark_flash:   !byte 3, 14, 3, 7, 13, 7
+spark_base:    !byte 11, 6, 11, 11, 5, 11
+spark_phase:   !byte 0
+spark_msb:     !byte 0
+
 wait_frame:
-    bit $d011
-    bpl wait_frame
-wait_top:
-    bit $d011
-    bmi wait_top
+    lda frame_clock
+-   cmp frame_clock
+    beq -
     rts
 
 ; Copy X full pages and A tail bytes. SRC and DST may be unaligned.
@@ -269,7 +412,12 @@ keys:
     beq menu_up
     cmp #$0d
     beq launch_jump
-    cmp #'A'
+    cmp #'R'
+    bne +
+    lda gfx_fault
+    beq keys_done
+    jmp load_graphics
++   cmp #'A'
     bcc keys_done
     cmp #'O'
     bcs keys_done
@@ -308,12 +456,19 @@ playback_keys:
     bne +
     jmp queue_scene
 +   cmp #'H'
-    bne +
+    bne key_autoplay
     lda overlay
     eor #1
     sta overlay
-    jmp redraw_if_paused
-+   cmp #'T'
+    lda paused
+    beq +
+    lda #0
+    sta wipe_active
+    sta wipe_clone
+    sta render_stage
++   jmp redraw_if_paused
+key_autoplay:
+    cmp #'T'
     bne +
     lda autoplay
     eor #1
@@ -329,7 +484,15 @@ playback_keys:
     cmp #$9d
     beq previous_track
     cmp #$3c
-    bne keys_done
+    beq previous_track
+    cmp #'1'
+    bcc keys_done
+    cmp #'1'+NUM_SCENES
+    bcs keys_done
+    sec
+    sbc #'1'
+    sta requested_scene
+    rts
 previous_track:
     lda current
     bne +
@@ -354,9 +517,11 @@ launch:
     bne new_song
     jmp paint_player
 new_song:
+    lda current
+    sta previous_song
+    ldx #$ff
+    stx current                       ; IRQ must ignore the banks while they load
     jsr mute
-    lda #$ff
-    sta current
     jsr paint_menu
     ldx #loading_end-loading-1
 -   lda loading,x
@@ -374,6 +539,8 @@ new_song:
     ldy #>filename
     jsr load_file
     bcc unpack_track
+    lda previous_song
+    sta current
     ldx #load_error_end-load_error-1
 -   lda load_error,x
     sta SCREEN+21*40+2,x
@@ -414,19 +581,24 @@ song_ready:
     lda #0
     sta paused
     sta bar
+    sta scene_age
     sta kick
     sta render_stage
-    sta phase
     sta row_age
+    lda #FULL_VOLUME
+    sta audio_level
     lda #$ff
     sta last_row
     sta requested_scene
     ldx selected
-    stx current
     lda initial_scene,x
     sta scene
     jsr LEFT
     jsr RIGHT
+    lda #2
+    sta audio_warmup
+    lda selected
+    sta current
     jmp paint_player
 
 getbyte:
@@ -465,34 +637,72 @@ read_chunk:
 
 mute:
     lda #0
-    sta $d418
-    sta $d438
     sta $d020
-    rts
+    sta audio_level
+    ldx previous_song
+    bmi +
+    lda bank0_sp_fm
+    sta $d418
+    lda bank1_sp_fm
+    sta $d438
++   rts
+
 pause_toggle:
     lda paused
     eor #1
     sta paused
-    beq resume_song
-    jsr mute
-    jmp redraw_if_paused
-resume_song:
-    lda bank0_sp_fm
-    ora bank0_sp_vol
-    sta $d418
-    lda bank1_sp_fm
-    ora bank1_sp_vol
-    sta $d438
-    rts
 
 redraw_if_paused:
-    lda paused
-    beq redraw_done
-    jsr prepare_art
-    jsr clear_art
-    jsr art
-redraw_done:
+    lda #1
+    sta redraw
     rts
+
+; Freeze the sequencers immediately on pause. Ramp the DACs while retaining
+; their filter modes. Resume with the player's native per-chip volume fade.
+play_audio:
+    lda audio_warmup
+    beq +
+    dec audio_warmup
+    rts
++   lda paused
+    beq audio_resume
+    ldx audio_level
+    beq audio_idle
+    dex
+    stx audio_level
+    lda bank0_sp_vol
+    cmp volume_cap,x
+    bcc +
+    lda volume_cap,x
++   ora bank0_sp_fm
+    sta $d418
+    lda bank1_sp_vol
+    cmp volume_cap,x
+    bcc +
+    lda volume_cap,x
++   ora bank1_sp_fm
+    sta $d438
+audio_idle:
+    rts
+
+audio_resume:
+    ldx audio_level
+    cpx #FULL_VOLUME
+    beq audio_tick
+    inx
+    stx audio_level
+    lda volume_fade,x
+    sta bank0_sp_fade
+    sta bank1_sp_fade
+    inc bank0_sp_vdf
+    inc bank1_sp_vdf
+audio_tick:
+    jsr LEFT+3
+    jsr RIGHT+3
+    jmp observe
+
+volume_cap:  !byte 0, 4, 8, 12, 15
+volume_fade: !byte 15, 11, 7, 3, 0
 
 observe:
     lda bank0_sp_pp
@@ -541,11 +751,13 @@ changed_row:
     sta bar
     lda autoplay
     beq scene_sync
-    jmp next_track
+    sta autoplay_due
+    rts
 scene_sync:
-    lda bar
-    and #7
-    bne activate_scene
+    inc scene_age
+    lda scene_age
+    cmp #8
+    bcc activate_scene
     lda requested_scene
     bpl activate_scene
     jsr queue_scene
@@ -558,7 +770,7 @@ activate_scene:
     beq observe_done
     stx scene
     lda #0
-    sta phase
+    sta scene_age
     sta render_stage
     lda view
     beq observe_done
@@ -586,6 +798,7 @@ paint_menu:
     sta wipe_active
     sta wipe_clone
     sta $d020
+    sta $d015
     lda #$24
     sta $d018
     +move screen_menu, SCREEN, 1000
@@ -605,7 +818,11 @@ paint_menu:
     sta DST+1
     lda #13
     sta (DST),y
-+   jmp highlight
++   jsr highlight
+    lda gfx_fault
+    beq +
+    jmp graphics_error
++   rts
 highlight:
     lda #115
     ldy #1
@@ -639,12 +856,15 @@ mark_selection:
     rts
 
 paint_player:
-    lda #1
+    lda gfx_ready
+    bne +
+    jmp paint_menu
++   lda #1
     sta view
     lda #0
     sta flip_pending
-    sta cache_valid
     sta render_stage
+    sta visible_overlay
     sta wipe_active
     sta wipe_clone
     lda #$24
@@ -676,13 +896,11 @@ clone_secondary:
     rts
 
 prepare_art:
-    lda gfx_ready
-    beq prepare_done
     lda #0
     sta cached_wipe
     lda wipe_active
-    beq +
-    lda bank0_sp_rp
+    beq phase_from_beat
+    lda last_row
     asl
     asl
     clc
@@ -690,42 +908,28 @@ prepare_art:
     ldx row_age
     cpx row_half
     bcc set_clip
-    adc #1
+    adc #1                             ; carry set: advance two ranks
 set_clip:
     sta cached_wipe
-+   lda paused
-    bne fixed_phase
-    inc phase
-    lda phase
-    cmp #SCENE_FRAMES
-    bcc fixed_phase
-    lda #0
-    sta phase
-fixed_phase:
+phase_from_beat:
+    lda last_row
+    and #7
+    asl
+    ldx row_age
+    cpx row_half
+    bcc +
+    ora #1
++   tay
     ldx scene
     stx cached_scene
-    lda scene_start,x
+    lda beat_phase,y
     clc
-    adc phase
+    adc scene_start,x
     tay
     lda art_lo,y
-    sta SRC
+    sta cached_art
     lda art_hi,y
-    sta SRC+1
-    +ptr DST, FRAMEBUF
-    php
-    sei
-    lda #$34
-    sta $01
-    ldx art_size_hi,y
-    lda art_size_lo,y
-    jsr copy
-    lda #$36
-    sta $01
-    plp
-    lda #1
-    sta cache_valid
-prepare_done:
+    sta cached_art+1
     rts
 
 !macro clear_canvas .page {
@@ -768,31 +972,17 @@ wipe_row:
     tay
     lda wipe_rows_lo,x
     sta DST
-    sta SRC
     lda wipe_rows_hi,x
-    pha
     clc
     adc draw_bank
     sta DST+1
     cpy #40
     bcc wipe_beam
-    pla
     ldy #40
     bne wipe_erase
 wipe_beam:
-    pla
-    clc
-    adc #>COLOR
-    sta SRC+1
     lda #117
     sta (DST),y
-    lda #3
-    ldx kick
-    cpx #2
-    bcc +
-    lda #7
-+   sta (SRC),y
-    ldx wipe_row_index
     cpy #0
     beq wipe_next
 wipe_erase:
@@ -812,10 +1002,7 @@ wipe_clear_done:
 ; straight plot loop. During a wipe, the rank table clips each plot to
 ; the revealed side of the edge.
 art:
-    lda cache_valid
-    bne +
-    rts
-+   lda #<point_ink
+    lda #<point_ink
     ldx #>point_ink
     ldy cached_wipe
     beq +
@@ -823,7 +1010,10 @@ art:
     ldx #>point_gate
 +   sta point_branch+1
     stx point_branch+2
-    ldy cached_scene
+    lda cached_wipe
+    beq +
+    jsr color_beam
++   ldy cached_scene
     lda palette_offsets,y
     ldx kick
     cpx #3
@@ -833,7 +1023,16 @@ art:
     bcc +
     adc #7
 +   sta shade_base
-    +ptr SRC, FRAMEBUF
+    lda cached_art
+    sta SRC
+    lda cached_art+1
+    sta SRC+1
+    ; In RAM mode, the renderer can read the atlas under ROM and I/O.
+    ; It writes the back color plane in RAM, so no I/O writes are needed.
+    php
+    sei
+    lda #$34
+    sta $01
 art_group:
     jsr getbyte
     cmp #255
@@ -854,7 +1053,7 @@ art_group:
     pha
     and #3
     clc
-    adc #>COLOR
+    adc #>COLOR_BACK
     sta art_color+2
     pla
     lsr
@@ -887,7 +1086,7 @@ art_group:
     ldy #0
 art_points:
 art_position:
-    lda FRAMEBUF,y
+    lda $ffff,y
     tax
 point_branch:
     jmp point_ink
@@ -898,13 +1097,13 @@ rank_cell:
     bcs point_skip
 point_ink:
 art_glyph:
-    lda FRAMEBUF,y
+    lda $ffff,y
 art_char:
     sta SCREEN,x
 art_ink:
     lda #0
 art_color:
-    sta COLOR,x
+    sta COLOR_BACK,x
 point_skip:
     iny
 art_end:
@@ -912,11 +1111,53 @@ art_end:
     bne art_points
     jmp art_group
 art_complete:
+    lda #$36
+    sta $01
+    plp
+    lda cached_wipe
+    beq art_hud_state
+    lda visible_overlay
+    jmp art_hud
+art_hud_state:
     lda overlay
+    sta visible_overlay
+art_hud:
     beq +
     jsr draw_hud
 +   lda #1
     sta flip_pending
+    rts
+
+; Stage the beam color only when the frame is ready to be plotted.
+; An interrupted clear must leave the outgoing colors intact.
+color_beam:
+    ldx kick
+    lda #3
+    cpx #2
+    bcc +
+    lda #7
++   sta beam_ink+1
+    ldy cached_wipe
+    ldx #0
+beam_row:
+    cpy #40
+    bcs beam_next
+    lda wipe_rows_lo,x
+    sta SRC
+    lda wipe_rows_hi,x
+    clc
+    adc #>COLOR_BACK
+    sta SRC+1
+beam_ink:
+    lda #3
+    sta (SRC),y
+beam_next:
+    dey
+    bmi beam_done
+    inx
+    cpx #25
+    bne beam_row
+beam_done:
     rts
 
 draw_hud:
@@ -928,7 +1169,7 @@ draw_hud:
 -   lda #32
     sta (DST),y
     lda #15
-    sta COLOR,y
+    sta COLOR_BACK,y
     dey
     bpl -
     ldx current
@@ -987,7 +1228,7 @@ draw_hud:
 -   lda #32
     sta (DST),y
     lda #14
-    sta COLOR+24*40,y
+    sta COLOR_BACK+24*40,y
     dey
     bpl -
     ldx scene
@@ -1037,13 +1278,24 @@ hud_beat:
     tay
     lda #114
     sta (DST),y
-    ldx #0
+    lda #7
+    sta COLOR_BACK+24*40,y
+    ldx #2
 hud_voice:
     ldy bank0_sp_bk,x
     lda bank0_sp_gate,y
     and #1
+    beq hud_left
+    lda bank0_sp_cfh,y
+    lsr
+    lsr
+    tay
+    lda pitch_levels,y
     clc
-    adc #113
+    adc #1
+hud_left:
+    clc
+    adc #96
     pha
     txa
     clc
@@ -1051,11 +1303,22 @@ hud_voice:
     tay
     pla
     sta (DST),y
+    lda #3
+    sta COLOR_BACK+24*40,y
     ldy bank1_sp_bk,x
     lda bank1_sp_gate,y
     and #1
+    beq hud_right
+    lda bank1_sp_cfh,y
+    lsr
+    lsr
+    tay
+    lda pitch_levels,y
     clc
-    adc #113
+    adc #1
+hud_right:
+    clc
+    adc #96
     pha
     txa
     clc
@@ -1063,9 +1326,10 @@ hud_voice:
     tay
     pla
     sta (DST),y
-    inx
-    cpx #3
-    bne hud_voice
+    lda #13
+    sta COLOR_BACK+24*40,y
+    dex
+    bpl hud_voice
     lda paused
     beq +
     lda #8
@@ -1087,19 +1351,26 @@ load_error: !text "load error. check disk and retry   "
 load_error_end:
 gfx_loading: !text "loading 3d atlas                      "
 gfx_loading_end:
-gfx_error: !text "graphics load error. music ready     "
+gfx_error: !text "graphics error. press r to retry      "
 gfx_error_end:
 !ct raw
 
 drive: !byte 8
 selected: !byte 0
 current: !byte $ff
+previous_song: !byte $ff
+frame_clock: !byte 0
+published: !byte 0
 view: !byte 0
 menu_ink: !byte 0
 paused: !byte 0
+redraw: !byte 0
+audio_level: !byte FULL_VOLUME
+audio_warmup: !byte 0                    ; two raster ticks at ADSR 0 on launch
 autoplay: !byte 0
+autoplay_due: !byte 0
 scene: !byte 0
-phase: !byte 0
+scene_age: !byte 0
 bar: !byte 0
 last_row: !byte $ff
 kick: !byte 0
@@ -1108,14 +1379,16 @@ art_count: !byte 0
 back_page: !byte 4
 flip_pending: !byte 0
 draw_bank: !byte 0
-cache_valid: !byte 0
+cached_art: !word 0
 cached_scene: !byte 0
 gfx_ready: !byte 0
+gfx_fault: !byte 0
 gfx_index: !byte 0
 gfx_name_offset: !byte 0
 chunk_len: !word 0
 chunk_next: !word 0
 overlay: !byte 0
+visible_overlay: !byte 0
 render_stage: !byte 0
 requested_scene: !byte $ff
 wipe_active: !byte 0
@@ -1132,5 +1405,5 @@ bank_b: !binary "music/bank1.bin"
 bank_b_end:
     !align $ff, 0, 0
 app_end:
-!if app_end > $b500 { !error "demo overlaps the 3D atlas" }
+!if app_end > ATLAS_START { !error "demo overlaps the 3D atlas" }
 }

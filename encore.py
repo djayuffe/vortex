@@ -2,7 +2,6 @@
 """Regenerate the eight-bar Helix Foundry encore from the original Psytechno sources."""
 
 import argparse
-import hashlib
 import json
 import struct
 import subprocess
@@ -10,6 +9,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+from export_sids import psid
+from music_engine import corrected_driver, trace_score
 from prepare_music import BASES, ROOT, SIDS, STATE, pack_score, symfile
 
 LEADS = (
@@ -101,12 +102,14 @@ def render_assets(source, sid_path):
     compiled = []
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
+        driver = tmp / "fixed.asm"
+        corrected_driver(source / "lib/sidplay3.asm", driver)
         for i,(base,io,tune) in enumerate(zip(BASES,SIDS,banks,strict=True)):
             asm=tmp/f'bank{i}.asm'
             sym=asm.with_suffix('.sym')
             binary=asm.with_suffix('.bin')
             asm.write_text(f'* = ${base:04x}\nSID_BASE = ${io:04x}\n jmp sp_start\n'
-                           ' jmp sid_tick\n!source "lib/sidplay3.asm"\n'+tune.emit())
+                           f' jmp sid_tick\n!source "{driver}"\n'+tune.emit())
             subprocess.run(['acme','-f','plain','-l',str(sym),'-o',str(binary),str(asm)],
                            cwd=source,check=True)
             data=binary.read_bytes()
@@ -126,26 +129,14 @@ def render_assets(source, sid_path):
     # the patched 6510 code and its live loader.
     fixtures=ROOT/'test/sid_reference.json'
     refs=json.loads(fixtures.read_text())
-    entry=refs[track.slug]
-    ticks=(len(banks[0].ol[0])+4)*track.bar_ticks
-    m=[model(tune) for tune in banks]
-    sha=hashlib.sha256()
-    for n in range(ticks):
-        for chip in m:
-            sha.update(bytes(chip.tick()))
-        if n+1 == entry['frames']:
-            assert sha.hexdigest() == entry['sha256'], 'encore changed the opening bars'
-    entry['encore']={'frames':ticks,'sha256':sha.hexdigest()}
-    fixtures.write_text(json.dumps(refs,indent=2)+'\n')
+    entry = trace_score(model, banks, track.bar_ticks, len(banks[0].ol[0]))
+    assert entry['sha256'] == refs[track.slug]['sha256'], 'encore changed the opening bars'
+    refs[track.slug] = entry
+    fixtures.write_text(json.dumps(refs, indent=2)+'\n')
 
     if sid_path:
-        from build import make_psid
-        payload=bytearray.fromhex('4c 06 10 4c 0c 10 20 00 11 4c 00 30 20 03 11 4c 03 30')
-        for base,(code,score,_) in zip(BASES,compiled,strict=True):
-            payload.extend(bytes(base-0x1000-len(payload)))
-            payload.extend(code+score)
-        sid_path.write_bytes(make_psid(track,payload))
-    print(f'{track.title}: {len(banks[0].ol[0])} bars, {len(packed)} bytes, {ticks} reference ticks')
+        sid_path.write_bytes(psid(track.title, [bank[0] for bank in baseline], packed))
+    print(f'{track.title}: {len(banks[0].ol[0])} bars, {len(packed)} bytes, {entry["loop"]["frames"]} reference ticks')
 
 
 if __name__ == '__main__':
