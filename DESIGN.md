@@ -15,7 +15,7 @@ A bitmap screen costs 8000 bytes a buffer and a plot per pixel. Here the scene i
 
 ## Precomputed animation, played back
 
-The six scenes (Prism Engine, Vector Tunnel, Orbital Mesh, Wave Matrix, Starfall Array, Helix Reactor) are rotated, projected and shaded in Python (`mesh.py`): 12 poses per scene, each a loop. The 6510 reads a projected pose from the atlas and plots it. That leaves the frame's time to the two players, the wipe and the HUD, and makes the busiest frame measurable (17,238 CPU cycles).
+The six scenes (Prism Engine, Vector Tunnel, Orbital Mesh, Wave Matrix, Starfall Array, Helix Reactor) are rotated, projected and shaded in Python (`mesh.py`): 12 poses per scene, each a loop. The 6510 reads a projected pose from the atlas and plots it. That leaves the frame's time to the two players, the wipe and the HUD, and makes the busiest frame measurable (17,237 CPU cycles).
 
 A frame is stored as groups of cells that share a screen page and a depth shade, so one colour and one page byte are patched per group and the inner loop is five instructions. Frames are at most 512 bytes; all 72 take 24,762 bytes across four RAM regions, including space under the KERNAL and I/O, read with `$01 = $34` and interrupts off.
 

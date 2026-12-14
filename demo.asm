@@ -1459,25 +1459,28 @@ right_play:
     jmp RIGHT+3
 +   rts
 
-; A second SID at $d420? Voice 3 of $d400 is held by its test bit, voice 3
-; of $d420 runs a sawtooth at full speed. With a mirror the second write
-; lands on $d400 and $d41b (its oscillator) moves; with two chips it stays 0.
+; A second SID at $d420? Voice 3 of $d400 is held at zero by its test bit
+; (its oscillator, $d41b, must read 0; if it does not, the readback is of no
+; use and two SIDs are assumed). Then voice 3 of $d420 runs a sawtooth at the
+; top frequency: on a mirror that write clears the test bit at $d412 and $d41b
+; moves (mono = 1); with two chips it stays 0.
 sid2_detect:
-    lda #$28
-    sta $d412                           ; $d400 voice 3: test bit, sawtooth
-    lda #$ff
-    sta $d42e
-    sta $d42f                           ; $d420 voice 3 frequency
-    lda #$20
-    sta $d432                           ; $d420 voice 3: sawtooth running
     lda #0
     sta mono
-    ldx #0
--   lda $d41b
-    ora mono
+    lda #$28
+    sta $d412                           ; $d400 voice 3: test bit, sawtooth
+    jsr osc3
+    bne sid2_done                       ; (no usable readback)
+    lda #$ff
+    sta $d42e
+    sta $d42f                           ; $d420 voice 3: top frequency,
+    lda #$20
+    sta $d432                           ; sawtooth running
+    jsr osc3
+    beq sid2_done
+    lda #1
     sta mono
-    dex
-    bne -
+sid2_done:
     lda #0                              ; quiet again
     sta $d412
     sta $d432
@@ -1485,11 +1488,15 @@ sid2_detect:
     sta $d42f
     sta $d40e
     sta $d40f
-    lda mono
-    beq +
-    lda #1
-    sta mono
-+   rts
+    rts
+osc3:                                   ; A, Z: 256 reads of $d41b OR-ed
+    lda #0
+    ldx #0
+-   ora $d41b
+    dex
+    bne -
+    and #$ff
+    rts
 
 !ifdef TRACKMO {
 ; Keys of the full demo: SPACE ends the chapter, V the next scene on the next

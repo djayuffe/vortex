@@ -9,6 +9,7 @@ in the stack page at $0100) and checks:
     over four bars and the whole loop with four repeat bars;
   - every pose of the atlas at three lighting levels (test/cpu_test.py's verify_atlas);
   - with one SID ($d420 mirroring $d400): the detection, and SID 1 tick for tick as with two;
+    with noise on $d41b (no usable readback) two SIDs are assumed;
   - at the end of the track and on SPACE: back to $0100 with the SIDs, sprites, raster IRQ and
     screen off, VIC bank 0, $01 = $35;
   - never a write to the stub ($0100-$01df), to the RAM under the I/O ($d000-$dfff) or into
@@ -31,9 +32,10 @@ ROOT = Path(__file__).resolve().parent.parent
 class SidRAM(BankedRAM):
     """RAM, I/O and two SIDs, or one SID that $d420-$d43f mirrors (mirror=True). Voice 3's
     oscillator ($d41b) moves unless the test bit holds it. Watches for forbidden writes."""
-    def __init__(self, mirror):
+    def __init__(self, mirror, noise=False):
         super().__init__()
         self.mirror = mirror
+        self.noise = noise                       # $d41b gives bus noise (an emulator without sound)
         self.osc = 0
         self.under_io = set()
         self.atlas = frozenset()
@@ -46,7 +48,7 @@ class SidRAM(BankedRAM):
         if not isinstance(address, slice) and 0xd000 <= address < 0xe000 and self._io():
             if self.mirror and 0xd420 <= address < 0xd440:
                 address -= 0x20
-            if address == 0xd41b and not self.io[0x412] & 8:
+            if address == 0xd41b and (self.noise or not self.io[0x412] & 8):
                 self.osc = (self.osc + 37) & 255
                 return self.osc
         return super().__getitem__(address)
@@ -64,9 +66,9 @@ class SidRAM(BankedRAM):
         super().__setitem__(address, value)
 
 
-def boot(prg, labels, mirror):
+def boot(prg, labels, mirror, noise=False):
     c64 = C64({})
-    c64.cpu.memory = c64.mem = SidRAM(mirror)
+    c64.cpu.memory = c64.mem = SidRAM(mirror, noise)
     c64.load(prg)
     m = c64.mem
     m.raw[1] = 0x35
@@ -151,6 +153,9 @@ def check(prg_path, sym_path, track):
     assert m[s['mono']] == 0 and m[s['current']] == track - 1
     assert m[s['view']] == 1 and m[s['gfx_ready']] == 1 and m[s['autoplay']] == 1
     verify_atlas(c64, s)
+
+    # No usable readback of $d41b: two SIDs are assumed.
+    assert boot(prg, s, True, noise=True).mem[s['mono']] == 0, 'noise on $d41b'
 
     # The direct run: two SIDs against the PSID, one SID against SID 1 of two.
     runs = {}
