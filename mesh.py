@@ -25,7 +25,7 @@ PALETTES = tuple(row[:8] + row[:3] + row[11:14] + row[6:8] + row[8:]
                  for row in PALETTE_ENDS)
 # The generated atlas origin is also checked against the end of the executable.
 SPRITE_START = 0x4400
-ZONES = ((0xAF00, 0xFFF0), (0x5800, 0x6000), (0x0800, 0x1100), (0x4500, 0x4800))
+ZONES = ((0xB000, 0xFFF0), (0x5800, 0x6000), (0x0800, 0x1100), (0x4500, 0x4800))
 FRAME_MAX = 512
 
 
@@ -291,7 +291,10 @@ def glyph(mask):
     return output
 
 
-def build_atlas(directory):
+def build_atlas(directory, zones=ZONES, files=True):
+    """Tile every frame and lay the frames out in the RAM zones, in order (a frame never
+    straddles two zones). Returns the frames' addresses, the names of the disk assets
+    (written to directory when files is set) and the blocks [(address, bytes)] per zone."""
     frames = [tile_scene(s,f) for s in range(len(SCENES)) for f in range(FRAMES)]
     codes = [*range(118,192), *range(236,256)]
     counts = Counter(mask for frame in frames for mask,_ in frame.values())
@@ -324,8 +327,9 @@ def build_atlas(directory):
 
     addresses = []
     pieces = []
+    blocks = []
     frame_index = 0
-    for dest, end in ZONES:
+    for dest, end in zones:
         block = bytearray()
         while frame_index < len(sizes) and len(block) + sizes[frame_index] <= end-dest:
             size = sizes[frame_index]
@@ -333,6 +337,9 @@ def build_atlas(directory):
             addresses.append(dest + len(block))
             block.extend(stream[offset:offset+size])
             frame_index += 1
+        blocks.append((dest, bytes(block)))
+        if not files:
+            continue
         for x in range(0,len(block),0x10E0):
             part = block[x:x+0x10E0]
             name = f'G{len(pieces):02}'
@@ -341,8 +348,11 @@ def build_atlas(directory):
             pieces.append(name)
     if frame_index < len(sizes):
         raise ValueError(f'Animation atlas exceeds C64 memory by {sum(sizes[frame_index:])} bytes')
-    for old in directory.glob('g[0-9][0-9].prg'):
-        if old.stem.upper() not in pieces:
-            old.unlink()
-    print(f'Built {len(sizes)} frames, {len(stream)} bytes in {len(pieces)} disk assets')
-    return addresses, pieces
+    if files:
+        for old in directory.glob('g[0-9][0-9].prg'):
+            if old.stem.upper() not in pieces:
+                old.unlink()
+        print(f'Built {len(sizes)} frames, {len(stream)} bytes in {len(pieces)} disk assets')
+    else:
+        print(f'Built {len(sizes)} frames, {len(stream)} bytes in {len(blocks)} RAM zones')
+    return addresses, pieces, blocks

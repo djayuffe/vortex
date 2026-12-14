@@ -23,6 +23,10 @@ LOAD"OUTWORLD",8,1
 RUN
 ```
 
+With only one SID, the demo notices at startup that `$D420` mirrors `$D400` and plays the first chip's half of every track (bass, kick and lead) on its own.
+
+Helix Foundry also closes the full demo of [c64-effects-2](https://github.com/djayuffe/c64-effects-2), built from this repository with `make trackmo`. There **V** and **H** work as here, and **Space** ends the chapter.
+
 | Key | Action |
 | --- | --- |
 | **A–N** or **↑ / ↓**, then **Return** | Select a track from the menu. The letter keys play it immediately. |
@@ -81,9 +85,11 @@ make
 make test
 make test-vice
 make test-1541
+make trackmo        # build/vortex_tm.prg: one track (TM_TRACK, 14 by default) for the c64-effects-2 trackmo
+make test-trackmo
 make release
 ```
 
-Set `VICE` to the path of `x64sc` if needed for the integration tests. The release target packages the D64, 14 regenerated PSIDs, launcher, screenshots, and guides in `build/release/`. Run `python3 export_sids.py build/sids` to build only the PSIDs. See the [architecture guide](ARCHITECTURE.md) for the score import and verification workflow.
+Set `VICE` to the path of `x64sc` if needed for the integration tests. `make test-trackmo` runs the load unit on py65 with a raster IRQ, with two SIDs and with one. The release target packages the D64, the load unit, 14 regenerated PSIDs, launcher, screenshots, and guides in `build/release/`. Run `python3 export_sids.py build/sids` to build only the PSIDs. See the [architecture guide](ARCHITECTURE.md) for the score import and verification workflow.
 
 Vortex was split out of [c64-effects-2](https://github.com/djayuffe/c64-effects-2) with its history.

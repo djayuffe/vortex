@@ -20,20 +20,33 @@ test-vice: $(DISK)
 test-1541: $(DISK)
 	$(PYTHON) test/vice_test.py $(DISK) build/vortex-1541 --symbols build/vortex.sym --vice $(VICE) --true-drive
 
-release: $(DISK)
+# One track as a load unit for the full demo of c64-effects-2 (Helix Foundry closes it)
+TM_TRACK ?= 14
+TRACKMO = build/vortex_tm.prg
+
+trackmo: $(TRACKMO)
+
+$(TRACKMO): build.py art.py mesh.py demo.asm $(wildcard music/*)
+	mkdir -p build
+	$(PYTHON) build.py --trackmo $(TM_TRACK) $(TRACKMO) --symbols build/vortex_tm.sym
+
+test-trackmo: $(TRACKMO)
+	$(PYTHON) test/trackmo_test.py $(TRACKMO) build/vortex_tm.sym --track $(TM_TRACK)
+
+release: $(DISK) $(TRACKMO)
 	rm -rf build/release && mkdir -p build/release/vortex-$(VERSION)/screenshots
-	cp $(DISK) run_demo.sh README.md ARCHITECTURE.md DESIGN.md CHANGELOG.md LICENSE build/release/vortex-$(VERSION)/
+	cp $(DISK) $(TRACKMO) run_demo.sh README.md ARCHITECTURE.md DESIGN.md CHANGELOG.md LICENSE build/release/vortex-$(VERSION)/
 	cp screenshots/*.png build/release/vortex-$(VERSION)/screenshots/
 	$(PYTHON) export_sids.py build/release/vortex-$(VERSION)/SID
 	cd build/release && zip -qr vortex-$(VERSION).zip vortex-$(VERSION)
-	cp $(DISK) build/release/
-	cd build/release && sha256sum vortex-$(VERSION).zip Out_of_This_World_Vortex_Fullscreen.d64 > SHA256SUMS
+	cp $(DISK) $(TRACKMO) build/release/
+	cd build/release && sha256sum vortex-$(VERSION).zip Out_of_This_World_Vortex_Fullscreen.d64 vortex_tm.prg > SHA256SUMS
 	ls -l build/release
 
 run: $(DISK)
 	./run_demo.sh
 
 clean:
-	rm -rf build generated
+	rm -rf build generated generated_tm
 
-.PHONY: all test test-vice test-1541 release run clean
+.PHONY: all test test-vice test-1541 trackmo test-trackmo release run clean

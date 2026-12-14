@@ -95,7 +95,10 @@ def menus(tracks):
     return menu, logo
 
 
-def tables(tracks, folder):
+def tables(tracks, folder, zones=ZONES, trackmo=False):
+    """art.inc and its binaries in folder. With trackmo (the full-demo load unit) the atlas
+    goes to the given RAM zones without disk assets and the blocks are returned; else the
+    names of the disk assets."""
     folder.mkdir(parents=True, exist_ok=True)
     menu, logo = menus(tracks)
     for name, payload in (
@@ -128,7 +131,7 @@ def tables(tracks, folder):
             rows.append('    !byte ' + ','.join(f'${n:02x}' for n in values[start:start + 16]))
         return rows
 
-    addresses, pieces = build_atlas(folder)
+    addresses, pieces, blocks = build_atlas(folder, zones, files=not trackmo)
     lines = data('art_lo', [pos&255 for pos in addresses])
     lines += data('art_hi', [pos>>8 for pos in addresses])
     lines += data('beat_phase', [step * FRAMES // 16 for step in range(16)])
@@ -141,10 +144,10 @@ def tables(tracks, folder):
     lines += data('spark_x_hi', [x >> 8 for x in orbit_x])
     lines += data('spark_y', orbit_y)
     lines += [f'SPRITE_START = ${SPRITE_START:04x}',
-              f'ATLAS_START = ${ZONES[0][0]:04x}',
+              f'ATLAS_START = ${zones[0][0]:04x}',
               f'NUM_SCENES = {len(SCENES)}',
               f'NUM_GFX_FILES = {len(pieces)}',
-              'gfx_names: !text "' + ''.join(pieces) + '"']
+              'gfx_names: !text "' + ''.join(pieces) + '"' if pieces else 'gfx_names:']
     lines += data('song_title', sum([screen_code(t['title'].ljust(24)) for t in tracks], []))
     lines += data('scene_names', sum([screen_code(x.upper().ljust(14)) for x in SCENES], []))
     lines += data('bar_count', [t['bars'] for t in tracks])
@@ -167,20 +170,21 @@ def tables(tracks, folder):
     lines += data('bar_ones', [48 + i % 10 for i in range(100)])
     lines += ['menu_row_lo: !byte ' + ','.join(f'<(SCREEN + {r} * 40)' for r in range(5, 19)),
               'menu_row_hi: !byte ' + ','.join(f'>(SCREEN + {r} * 40)' for r in range(5, 19)),
-              'screen_menu: !binary "generated/menu.scr"',
-              'color_menu: !binary "generated/menu.col"',
-              'logo_art: !binary "generated/logo.chr"',
+              *(('screen_menu = 0', 'color_menu = 0') if trackmo else
+                (f'screen_menu: !binary "{folder.name}/menu.scr"',
+                 f'color_menu: !binary "{folder.name}/menu.col"')),
+              f'logo_art: !binary "{folder.name}/logo.chr"',
               'logo_end:',
-              'glyph_art: !binary "generated/graphics.chr"',
+              f'glyph_art: !binary "{folder.name}/graphics.chr"',
               'glyph_end:',
-              'mesh_lo: !binary "generated/mesh_lo.chr"',
+              f'mesh_lo: !binary "{folder.name}/mesh_lo.chr"',
               'mesh_lo_end:',
-              'mesh_hi: !binary "generated/mesh_hi.chr"',
+              f'mesh_hi: !binary "{folder.name}/mesh_hi.chr"',
               'mesh_hi_end:',
-              'sprite_art: !binary "generated/sparks.spr"',
+              f'sprite_art: !binary "{folder.name}/sparks.spr"',
               'sprite_end:']
     (folder / 'art.inc').write_text('\n'.join(lines) + '\n')
-    return pieces
+    return blocks if trackmo else pieces
 
 
 if __name__ == '__main__':

@@ -1,6 +1,8 @@
 ; OUT OF THIS WORLD / 6510 music demo
 ; SID banks $1100/$3000, VIC screen $4800, font $5000, staging $6000,
-; relocated program $7100-$aeff. Standalone disk, outside the trackmo.
+; relocated program $7100-$aeff. Standalone disk; with -DTRACKMO=1
+; -DTM_TRACK=n one track as a load unit for the c64-effects-2 full demo
+; (build.py --trackmo), program at $6400.
 SCREEN = $4800
 SCREEN_ALT = $4c00
 COLOR = $d800
@@ -8,7 +10,11 @@ COLOR_DELTA = (COLOR-SCREEN)/256
 FONT = $5000
 STAGE = $6000
 COLOR_BACK = STAGE ; KERNAL load buffer, reused only after the load completes
+!ifdef TRACKMO {
+APP = $6400                             ; no staging: the track is in place
+} else {
 APP = $7100
+}
 LEFT = $1100
 ROW_TIMER = bank0_sp_rt
 KICK_TAIL = 8
@@ -17,6 +23,16 @@ PUBLISH_LINE = 250 ; after the final PAL badline, well ahead of the next one
 RIGHT = $3000
 SRC = $fb
 DST = $fd
+!ifdef TRACKMO {
+; The full demo of c64-effects-2 starts the unit at $0801 with $01 = $35. No
+; KERNAL, no BASIC; the RAM under the I/O ($d000-$dfff) holds the demo's kit
+; and $0100-$01df its stub, neither is touched.
+PORT_IO   = $35                         ; I/O, all ROM off
+PORT_FONT = $31                         ; the character ROM, for the font copy
+} else {
+PORT_IO   = $36                         ; I/O and the KERNAL (loader, GETIN, IRQ)
+PORT_FONT = $33
+}
 !source "music/state.inc"
 
 !macro ptr .target, .addr {
@@ -33,6 +49,11 @@ DST = $fd
     jsr copy
 }
 
+!ifdef TRACKMO {
+* = $0801
+    jmp app_start                       ; the full demo enters here; the image is in place
+* = APP
+} else {
 * = $0801
     !byte $0b,$08,$0a,$00,$9e,$32,$30,$36,$31,$00,$00,$00
     sei
@@ -52,10 +73,27 @@ relocate:
     dex
     bne relocate
     jmp APP
+}
 
 image:
 !pseudopc APP {
 app_start:
+!ifdef TRACKMO {
+    sei
+    ldx #$ff
+    txs
+    lda #PORT_IO
+    sta $01
+    lda #$7f                           ; the kit's interrupt sources off
+    sta $dc0d
+    sta $dd0d
+    lda $dc0d
+    lda $dd0d
+    lda #0
+    sta $d01a
+    lda #$ff
+    sta $d019
+}
     lda $ba
     cmp #8
     bcc default_drive
@@ -87,10 +125,10 @@ save_drive:
     sta $d018
     lda #$08
     sta $d016
-    lda #$33
+    lda #PORT_FONT
     sta $01
     +move $d000, FONT, $0800
-    lda #$36
+    lda #PORT_IO
     sta $01
     +move glyph_art, FONT + 96 * 8, glyph_end - glyph_art
     +move logo_art, FONT + 192 * 8, logo_end - logo_art
@@ -113,34 +151,57 @@ save_drive:
     sta $fffa
     lda #>bank_nmi
     sta $fffb
+    jsr sid2_detect
+!ifdef TRACKMO {
+    lda #1
+    sta gfx_ready                      ; the atlas came with the unit
+    sta autoplay                       ; the end of the track ends the chapter
+    lda #TM_TRACK
+    sta selected
+    jsr song_ready
+    lda #$1b
+    sta $d011
+    +ptr $fffe, raster_irq
+} else {
     jsr paint_menu
     lda #$1b
     sta $d011
     +ptr $0314, raster_irq
+}
     lda #PUBLISH_LINE
     sta $d012
     lda #1
     sta $d019
     sta $d01a
     cli
+!ifndef TRACKMO {
     jsr load_graphics
+}
 main:
     jsr wait_frame
     lda autoplay_due
     beq frame_ready
+!ifdef TRACKMO {
+    jmp tm_exit                        ; the track is over: back to the kit
+} else {
     lda #0
     sta autoplay_due
     jsr next_track
     jmp main
+}
 frame_ready:
     lda flip_pending
     sta published
     beq poll_keys
     jsr publish_frame
 poll_keys:
+!ifdef TRACKMO {
+    jsr tm_keys
+} else {
     jsr $ffe4
     beq maybe_draw
     jsr keys
+}
 maybe_draw:
     lda view
     beq main
@@ -247,7 +308,7 @@ load_graphics_piece:
     lda #$34
     sta $01
     jsr read_chunk
-    lda #$36
+    lda #PORT_IO
     sta $01
     plp
     lda gfx_name_offset
@@ -274,8 +335,16 @@ graphics_error:
     rts
 
 ; SID playback is clocked by the VIC, independently of menu redraws.
-; The KERNAL entry saves A/X/Y before reaching this vector.
+; The KERNAL entry saves A/X/Y before reaching this vector (in the full
+; demo the hardware vector points here and the handler saves them).
 raster_irq:
+!ifdef TRACKMO {
+    pha
+    txa
+    pha
+    tya
+    pha
+}
     lda $d019
     and #1
     beq kernal_irq
@@ -290,9 +359,19 @@ raster_irq:
     sta $d015
 raster_done:
     inc frame_clock
+!ifdef TRACKMO {
+kernal_irq:                          ; (no other source is on)
+    pla
+    tay
+    pla
+    tax
+    pla
+    rti
+} else {
     jmp $ea81                        ; KERNAL register restore and RTI
 kernal_irq:
     jmp $ea31                        ; CIA timer and keyboard scan
+}
 
 ; Six VIC-II sprites trace the musical position around a two-bar orbit.
 ; Left and right SID activity light the two sets of particles.
@@ -342,6 +421,8 @@ spark_loop:
     sta $d000,y
     cpx #3
     bcc spark_left
+    lda mono                         ; (one SID: all six follow SID 1)
+    bne spark_left
     lda bank1_sp_pp
     bcs spark_ink
 spark_left:
@@ -594,7 +675,7 @@ song_ready:
     lda initial_scene,x
     sta scene
     jsr LEFT
-    jsr RIGHT
+    jsr right_init
     lda #2
     sta audio_warmup
     lda selected
@@ -643,6 +724,8 @@ mute:
     bmi +
     lda bank0_sp_fm
     sta $d418
+    lda mono
+    bne +
     lda bank1_sp_fm
     sta $d438
 +   rts
@@ -676,6 +759,8 @@ play_audio:
     lda volume_cap,x
 +   ora bank0_sp_fm
     sta $d418
+    lda mono
+    bne audio_idle
     lda bank1_sp_vol
     cmp volume_cap,x
     bcc +
@@ -698,7 +783,7 @@ audio_resume:
     inc bank1_sp_vdf
 audio_tick:
     jsr LEFT+3
-    jsr RIGHT+3
+    jsr right_play
     jmp observe
 
 volume_cap:  !byte 0, 4, 8, 12, 15
@@ -707,8 +792,11 @@ volume_fade: !byte 15, 11, 7, 3, 0
 observe:
     lda bank0_sp_pp
     beq accent
+    lda mono                            ; (one SID: bank 1 does not run)
+    bne +
     lda bank1_sp_pp
     beq accent
++
     lda kick
     beq read_row
     dec kick
@@ -1111,7 +1199,7 @@ art_end:
     bne art_points
     jmp art_group
 art_complete:
-    lda #$36
+    lda #PORT_IO
     sta $01
     plp
     lda cached_wipe
@@ -1305,6 +1393,9 @@ hud_left:
     sta (DST),y
     lda #3
     sta COLOR_BACK+24*40,y
+    lda #0
+    ldy mono
+    bne hud_right                       ; (one SID: no bank 1)
     ldy bank1_sp_bk,x
     lda bank1_sp_gate,y
     and #1
@@ -1355,6 +1446,119 @@ gfx_error: !text "graphics error. press r to retry      "
 gfx_error_end:
 !ct raw
 
+; Bank 1 drives the second SID at $d420. With one SID there $d420 mirrors
+; $d400, so bank 1 is neither initialised nor played (mono = 1).
+right_init:
+    lda mono
+    bne +
+    jmp RIGHT
++   rts
+right_play:
+    lda mono
+    bne +
+    jmp RIGHT+3
++   rts
+
+; A second SID at $d420? Voice 3 of $d400 is held by its test bit, voice 3
+; of $d420 runs a sawtooth at full speed. With a mirror the second write
+; lands on $d400 and $d41b (its oscillator) moves; with two chips it stays 0.
+sid2_detect:
+    lda #$28
+    sta $d412                           ; $d400 voice 3: test bit, sawtooth
+    lda #$ff
+    sta $d42e
+    sta $d42f                           ; $d420 voice 3 frequency
+    lda #$20
+    sta $d432                           ; $d420 voice 3: sawtooth running
+    lda #0
+    sta mono
+    ldx #0
+-   lda $d41b
+    ora mono
+    sta mono
+    dex
+    bne -
+    lda #0                              ; quiet again
+    sta $d412
+    sta $d432
+    sta $d42e
+    sta $d42f
+    sta $d40e
+    sta $d40f
+    lda mono
+    beq +
+    lda #1
+    sta mono
++   rts
+
+!ifdef TRACKMO {
+; Keys of the full demo: SPACE ends the chapter, V the next scene on the next
+; downbeat, H the HUD (CIA 1 matrix, new presses only).
+tm_keys:
+    lda #$7f                            ; column 7: SPACE = row 4
+    sta $dc00
+    lda $dc01
+    and #$10
+    eor #$10
+    tax
+    lda #$f7                            ; column 3: V = row 7, H = row 5
+    sta $dc00
+    lda $dc01
+    eor #$ff
+    and #$a0
+    stx tm_now
+    ora tm_now
+    sta tm_now
+    lda #$ff
+    sta $dc00
+    lda tm_now
+    eor tm_held
+    and tm_now                          ; new presses
+    ldx tm_now
+    stx tm_held
+    tax
+    and #$10
+    beq +
+    jmp tm_exit
++   txa
+    and #$80
+    beq +
+    jsr queue_scene
++   txa
+    and #$20
+    beq +
+    lda overlay
+    eor #1
+    sta overlay
++   rts
+tm_now:  !byte 0
+tm_held: !byte $ff                      ; (a key held from the part before is not new)
+
+; Back to the kit: both SIDs quiet, sprites and the raster IRQ off, the
+; screen off, VIC bank 0. The stub at $0100 depacks the kit again.
+tm_exit:
+    sei
+    lda #0
+    sta $d01a
+    sta $d015
+    sta $d418
+    sta $d438
+    sta $d020
+    sta $d021
+    lda #$ff
+    sta $d019
+    lda #$0b
+    sta $d011
+    lda $dd00
+    ora #3
+    sta $dd00
+    lda #$15
+    sta $d018
+    lda #PORT_IO
+    sta $01
+    jmp $0100                           ; TM_RET
+}
+mono: !byte 0
 drive: !byte 8
 selected: !byte 0
 current: !byte $ff
@@ -1398,12 +1602,22 @@ wipe_row_index: !byte 0
 row_age: !byte 0
 row_half: !byte 0
 hud_index: !byte 0
+!ifdef TRACKMO {
+!source "generated_tm/art.inc"
+bank_a = 0                              ; the track's banks are put in place by build.py
+bank_a_end = 0
+bank_b = 0
+bank_b_end = 0
+} else {
 !source "generated/art.inc"
 bank_a: !binary "music/bank0.bin"
 bank_a_end:
 bank_b: !binary "music/bank1.bin"
 bank_b_end:
+}
     !align $ff, 0, 0
 app_end:
+!ifndef TM_PROBE {
 !if app_end > ATLAS_START { !error "demo overlaps the 3D atlas" }
+}
 }

@@ -4,8 +4,13 @@ All notable changes to Out of This World · Vortex Fullscreen. The format follow
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-14
+
 ### Added
 
+- The full-demo load unit: `make trackmo` (`build.py --trackmo N`) lays out one track, the program, both driver banks with the score in place and all 72 poses of the atlas as a single file from `$0801` to `$cf5b`. Helix Foundry closes the trackmo of [djayuffe/c64-effects-2](https://github.com/djayuffe/c64-effects-2) this way: started with `$01 = $35`, it plays the track once with its scene changes, sprites and encore, keys from CIA 1 (V scene, H HUD, SPACE ends it), and returns to `$0100` after bar 84. It never writes the trackmo's stub (`$0100-$01df`) or the RAM under the I/O, where the trackmo keeps its kit.
+- Second-SID detection on the disk and in the load unit. With no chip at `$D420` (voice 3 of the first SID moves when `$D420` is written) bank 1 is neither started nor played and never writes `$D420-$D438`; the kick, the six sprites and the HUD follow SID 1.
+- `make test-trackmo` (`test/trackmo_test.py`): the load unit on py65, its main loop with a raster IRQ every PAL frame, both SIDs through the whole loop against the PSID fingerprints, one SID tick for tick on SID 1, all 72 poses at three lighting levels, V, H, the return at the end and on SPACE.
 - SID-reactive hardware sprites, six pitch meters, direct scene selection, and a gallery of nine VICE captures.
 - Fourteen standalone stereo PSIDs in the release archive, with track descriptions and updated architecture documentation.
 
@@ -18,6 +23,10 @@ All notable changes to Out of This World · Vortex Fullscreen. The format follow
 ### Verified
 
 - Check each complete track loop and four repeat bars, all 72 poses at three lighting levels, and boot and loading in VICE with true 1541 emulation.
+
+### Changed
+
+- The upper atlas region starts at `$B000` (the program ends at `$AFFF`). `mesh.build_atlas` and `art.tables` take the RAM zones as a parameter.
 
 ## [1.0.0] - 2026-12-13
 
@@ -36,5 +45,6 @@ The first release as a repository of its own (split out of [djayuffe/c64-effects
 - Standalone build: `make`, `make test`, `make test-vice`, `make test-1541`, `make run`; `run_demo.sh` finds the disk in `build/`.
 - README, ARCHITECTURE.md, DESIGN.md, this changelog.
 
-[Unreleased]: https://github.com/djayuffe/vortex/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/djayuffe/vortex/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/djayuffe/vortex/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/djayuffe/vortex/releases/tag/v1.0.0

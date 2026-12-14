@@ -185,6 +185,7 @@ def run(disk, output, vice, true_drive, source, sym):
 
             wait(lambda: 'TRACK' in row(4) and v('gfx_ready') == 1 and monitor.mem(0x48ca)[0] == 115,
                  'menu and graphics boot', limit=110 if true_drive else 55)
+            assert v('mono') == 0, 'the second SID at $D420 was not found'
             monitor.resume()
             time.sleep(.15)
             monitor.capture(output / 'menu.png')

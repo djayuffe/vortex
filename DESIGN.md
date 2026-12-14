@@ -15,7 +15,7 @@ A bitmap screen costs 8000 bytes a buffer and a plot per pixel. Here the scene i
 
 ## Precomputed animation, played back
 
-The six scenes (Prism Engine, Vector Tunnel, Orbital Mesh, Wave Matrix, Starfall Array, Helix Reactor) are rotated, projected and shaded in Python (`mesh.py`): 12 poses per scene, each a loop. The 6510 reads a projected pose from the atlas and plots it. That leaves the frame's time to the two players, the wipe and the HUD, and makes the busiest frame measurable (17,052 CPU cycles).
+The six scenes (Prism Engine, Vector Tunnel, Orbital Mesh, Wave Matrix, Starfall Array, Helix Reactor) are rotated, projected and shaded in Python (`mesh.py`): 12 poses per scene, each a loop. The 6510 reads a projected pose from the atlas and plots it. That leaves the frame's time to the two players, the wipe and the HUD, and makes the busiest frame measurable (17,238 CPU cycles).
 
 A frame is stored as groups of cells that share a screen page and a depth shade, so one colour and one page byte are patched per group and the inner loop is five instructions. Frames are at most 512 bytes; all 72 take 24,762 bytes across four RAM regions, including space under the KERNAL and I/O, read with `$01 = $34` and interrupts off.
 
@@ -33,6 +33,12 @@ The visuals never keep their own tempo: they read the driver. The row of bank 0 
 ## The diagonal wipe
 
 A scene change is a diagonal reveal over exactly one bar. The outgoing picture is copied to both screens once; after that only the incoming side is cleared and drawn, cell by cell against a rank table (x + y), and the frontier follows the row and the half row of the driver. The old picture stays complete on the other side and both buffers flip as usual, so there is never a torn frame. The new scene keeps moving while it is revealed. Prepare, clear, and plot get a frame each. The foreground publishes the completed character page and copies the staged colors in raster order.
+
+## One SID, and the last chapter of the full demo
+
+Most C64s have one SID. Rather than play half a track into a mirror of the first chip, the demo checks for the second chip once at startup and then leaves bank 1 alone: the first chip carries bass, kick and lead, which is the half that holds a track together.
+
+The same program, assembled with `TRACKMO`, is the closing chapter of the c64-effects-2 trackmo. Everything one track needs is in one file that the trackmo loads while its own tune plays, so nothing is loaded on the C64 side and no KERNAL is needed. The free RAM between the banks, the screens and the program is filled with the atlas, and the regions the trackmo needs afterwards are never written, so it can take over at `$0100` as after any of its chapters.
 
 ## Loading without stopping
 
