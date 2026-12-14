@@ -1,9 +1,10 @@
 """Generate character art and sparse animation frames for the VIC-II."""
 
 import json
+from math import cos, sin, tau
 from pathlib import Path
 
-from mesh import FRAMES, PALETTES, SCENES, build_atlas
+from mesh import FRAMES, PALETTES, SCENES, SPRITE_START, ZONES, build_atlas
 SPACE = 32
 RULE = 112
 METER_EMPTY = 113
@@ -84,7 +85,7 @@ def menus(tracks):
             menu.put(r, 32, '+', 7)
     menu.rule(19, 14)
     menu.put(20, 2, 'CURSOR UP/DOWN   RETURN TO PLAY', 1)
-    menu.put(21, 2, 'A-N DIRECT   V SCENE   H INFO   T AUTO', 12)
+    menu.put(21, 2, 'A-N TRACK   1-6 SCENE  H HUD  T AUTO', 12)
     menu.put(22, 2, 'A-H  DARKPSY', 14)
     menu.put(22, 22, 'I-N  PSYTECHNO', 13)
     menu.rule(23)
@@ -103,17 +104,23 @@ def tables(tracks, folder):
     ):
         (folder / name).write_bytes(payload)
 
-    quadrant = bytearray()
-    for mask in range(16):
-        quadrant.extend([((0xE0 if mask & 1 else 0) | (0x0E if mask & 2 else 0))] * 3)
-        quadrant.append(0)
-        quadrant.extend([((0xE0 if mask & 4 else 0) | (0x0E if mask & 8 else 0))] * 3)
-        quadrant.append(0)
+    glyphs = bytearray()
+    for level in range(8):
+        glyphs.extend([0] * (7 - level) + [0x3c] * level + [0x7e])
+    glyphs.extend(bytes(8 * 8))
     for glyph in ([0, 0, 0, 0xFF, 0, 0, 0, 0], [0, 0, 0, 0x44, 0, 0, 0, 0],
                   [0, 0xEE, 0xEE, 0xEE, 0xEE, 0xEE, 0, 0], [0, 8, 12, 0xFE, 12, 8, 0, 0],
                   [0, 0, 0, 0, 0x11, 0, 0, 0], [0, 0, 0, 0xFF, 0xFF, 0, 0, 0]):
-        quadrant.extend(glyph)
-    (folder / 'graphics.chr').write_bytes(quadrant)
+        glyphs.extend(glyph)
+    (folder / 'graphics.chr').write_bytes(glyphs)
+
+    sprite = bytearray()
+    for shape in ((0x08, 0x08, 0x3e, 0x08, 0x08), (0x02, 0x0c, 0x3f, 0x0c, 0x02)):
+        sprite.extend(bytes(3 * 8))
+        for row in shape:
+            sprite.extend((0, row, 0))
+        sprite.extend(bytes(3 * 8 + 1))
+    (folder / 'sparks.spr').write_bytes(sprite)
 
     def data(label, values):
         rows = [f'{label}:']
@@ -121,16 +128,22 @@ def tables(tracks, folder):
             rows.append('    !byte ' + ','.join(f'${n:02x}' for n in values[start:start + 16]))
         return rows
 
-    addresses, sizes, pieces = build_atlas(folder)
+    addresses, pieces = build_atlas(folder)
     lines = data('art_lo', [pos&255 for pos in addresses])
     lines += data('art_hi', [pos>>8 for pos in addresses])
-    lines += data('art_size_lo', [size&255 for size in sizes])
-    lines += data('art_size_hi', [size>>8 for size in sizes])
+    lines += data('beat_phase', [step * FRAMES // 16 for step in range(16)])
     lines += data('palette', [value for row in PALETTES for value in row])
     lines += data('palette_offsets', [i * 24 for i in range(len(SCENES))])
-    lines += [f'NUM_SCENES = {len(SCENES)}',
+    orbit_x = [round(174 + 132 * cos(i * tau / 64)) for i in range(64)]
+    orbit_y = [round(136 + 64 * sin(i * tau / 64) + 21 * sin(2 * i * tau / 64))
+               for i in range(64)]
+    lines += data('spark_x', [x & 255 for x in orbit_x])
+    lines += data('spark_x_hi', [x >> 8 for x in orbit_x])
+    lines += data('spark_y', orbit_y)
+    lines += [f'SPRITE_START = ${SPRITE_START:04x}',
+              f'ATLAS_START = ${ZONES[0][0]:04x}',
+              f'NUM_SCENES = {len(SCENES)}',
               f'NUM_GFX_FILES = {len(pieces)}',
-              f'SCENE_FRAMES = {FRAMES}',
               'gfx_names: !text "' + ''.join(pieces) + '"']
     lines += data('song_title', sum([screen_code(t['title'].ljust(24)) for t in tracks], []))
     lines += data('scene_names', sum([screen_code(x.upper().ljust(14)) for x in SCENES], []))
@@ -148,6 +161,8 @@ def tables(tracks, folder):
     lines += data('wipe_rows_hi', [i*40>>8 for i in range(25)])
     lines += ['    !align $ff, 0, 0']
     lines += data('wipe_ranks', [i//40+i%40 for i in range(1024)])
+    lines += data('pitch_levels', [sum(pitch * 4 >= n for n in (8, 12, 20, 32, 52, 80))
+                                    for pitch in range(64)])
     lines += data('bar_tens', [48 + i // 10 for i in range(100)])
     lines += data('bar_ones', [48 + i % 10 for i in range(100)])
     lines += ['menu_row_lo: !byte ' + ','.join(f'<(SCREEN + {r} * 40)' for r in range(5, 19)),
@@ -161,7 +176,9 @@ def tables(tracks, folder):
               'mesh_lo: !binary "generated/mesh_lo.chr"',
               'mesh_lo_end:',
               'mesh_hi: !binary "generated/mesh_hi.chr"',
-              'mesh_hi_end:']
+              'mesh_hi_end:',
+              'sprite_art: !binary "generated/sparks.spr"',
+              'sprite_end:']
     (folder / 'art.inc').write_text('\n'.join(lines) + '\n')
     return pieces
 

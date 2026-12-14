@@ -1,4 +1,4 @@
-"""Project and tile five original scenes for the VIC-II raster player."""
+"""Project and tile six original scenes for the VIC-II raster player."""
 
 from collections import Counter, defaultdict
 from itertools import product
@@ -7,7 +7,7 @@ from random import Random
 import struct
 
 WIDTH, HEIGHT = 160, 100
-FRAMES = 11
+FRAMES = 12
 START_ROW = 0
 TILE_LIMIT = 159
 SCENES = ('Prism Engine', 'Vector Tunnel', 'Orbital Mesh', 'Wave Matrix', 'Starfall Array', 'Helix Reactor')
@@ -23,8 +23,9 @@ PALETTE_ENDS = (
 )
 PALETTES = tuple(row[:8] + row[:3] + row[11:14] + row[6:8] + row[8:]
                  for row in PALETTE_ENDS)
-# The first segment is disjoint from the executable below $b400.
-ZONES = ((0xB500, 0xFF00), (0x5800, 0x6000), (0x0800, 0x1100))
+# The generated atlas origin is also checked against the end of the executable.
+SPRITE_START = 0x4400
+ZONES = ((0xAF00, 0xFFF0), (0x5800, 0x6000), (0x0800, 0x1100), (0x4500, 0x4800))
 FRAME_MAX = 512
 
 
@@ -184,6 +185,7 @@ def orbital(p, angle):
 
 
 def waves(p, angle):
+    layers = []
     for layer in range(5):
         z = (layer-2)*6
         vertices = []
@@ -191,13 +193,18 @@ def waves(p, angle):
             y = (17 + 14*cos(x*pi/160))*sin(x*.059 + angle + layer*.44)
             vertices.append(project((x, y + .35*z, z + 7*sin(x*.043-angle)),
                                     focal=66, distance=70))
+        layers.append(vertices)
+    for layer, vertices in reversed(list(enumerate(layers))):
+        if layer:
+            for n in range(3, len(vertices), 8):
+                p.line(vertices[n], layers[layer-1][n], 1 + (layer < 3), dash=3)
         for a, b in zip(vertices, vertices[1:]):
-            p.line(a, b, 2+layer, dash=0 if layer in (1,3) else 3)
-        if layer in (1,3):
-            for n, (x,y) in enumerate(vertices):
-                if n % 8 == int(angle*8/tau):
-                    p.dot(x+1, y, 7)
-                    p.dot(x, y+1, 7)
+            p.line(a, b, 6-layer, dash=0 if layer < 3 else 3)
+        if layer in (0, 2):
+            for n in range(3, len(vertices), 8):
+                x, y = vertices[n]
+                p.dot(x+1, y, 7)
+                p.dot(x, y+1, 7)
 
 
 def starfall(p, angle):
@@ -260,7 +267,8 @@ def tile_scene(scene, frame):
     backdrop = Random(0xD420 + scene)
     for n in range(28):
         x, y = backdrop.randrange(WIDTH), backdrop.randrange(HEIGHT)
-        p.dot((x + frame//4 + n%2) % WIDTH,y,0)
+        drift = round(2 * sin(frame * tau / FRAMES + n * .31))
+        p.dot((x + drift) % WIDTH, y, 0)
     (prism, tunnel, orbital, waves, starfall, reactor)[scene](p, frame*tau/FRAMES)
     tiles = {}
     for (x,y), ink in p.points.items():
@@ -337,4 +345,4 @@ def build_atlas(directory):
         if old.stem.upper() not in pieces:
             old.unlink()
     print(f'Built {len(sizes)} frames, {len(stream)} bytes in {len(pieces)} disk assets')
-    return addresses,sizes,pieces
+    return addresses, pieces

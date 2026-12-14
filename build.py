@@ -3,11 +3,13 @@
 
 import argparse
 import json
+import struct
 import subprocess
 import tempfile
 from pathlib import Path
 
 from art import tables
+from mesh import SPRITE_START
 
 ROOT = Path(__file__).resolve().parent
 
@@ -28,8 +30,13 @@ def build(out, symbols=None, program=None, c1541='c1541'):
                 '-write', str(prg), 'outworld']
         for n in range(1, 15):
             track = music / f't{n:02}.prg'
-            if track.stat().st_size > 0x1102:
+            payload = track.read_bytes()
+            if len(payload) > 0x1102:
                 raise ValueError(f'{track.name} would overflow the C64 load buffer')
+            _, left_size = struct.unpack_from('<HH', payload, 2)
+            right_address, right_size = struct.unpack_from('<HH', payload, 6 + left_size)
+            if right_address + right_size > SPRITE_START:
+                raise ValueError(f'{track.name} would overlap the VIC-II sprites')
             args += ['-write', str(track), f't{n:02}']
         for name in pieces:
             file = ROOT / 'generated' / (name.lower() + '.prg')
